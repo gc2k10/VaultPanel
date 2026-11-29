@@ -3,6 +3,8 @@ import subprocess
 import os
 import selectors
 import time
+from dataclasses import dataclass
+from read_observations import record, record_exception
 
 MAX_OUTPUT_BYTES = 65536
 
@@ -68,33 +70,77 @@ def permitted_read(cmd):
     return False
 
 
-def read_command(cmd, timeout=3, *, enabled=False):
-    if not enabled or not permitted_read(cmd):
-        return ''
+def command_source(cmd):
+    if not isinstance(cmd, list) or not cmd or not isinstance(cmd[0], str):
+        return 'telemetry'
+    return {'vcgencmd': 'cpu_temperature_command', 'hostname': 'lan_address',
+            'tailscale': 'tailscale', 'ip': 'routes', 'lsblk': 'block_devices',
+            'docker': 'docker', 'systemctl': 'systemd', 'smartctl': 'smart',
+            'btrfs': 'btrfs', 'ping': 'ping', 'getent': 'dns'}.get(cmd[0], 'telemetry')
+
+
+@dataclass(frozen=True)
+class ReadResult:
+    output: str = ''
+    status: str = 'read_failed'
+    exit_code: int | None = None
+
+
+def read_command_result(cmd, timeout=3, *, enabled=False):
+    """Keep execution failure distinct from a valid negative probe response."""
+    source = command_source(cmd)
+    if not enabled:
+        record(source, 'disabled')
+        return ReadResult(status='disabled')
+    if not permitted_read(cmd):
+        record(source, 'rejected')
+        return ReadResult(status='rejected')
     try:
         code, output = capture(cmd, timeout)
-        if cmd[:2] == ['systemctl', 'is-active'] and code in {3, 4} and output.strip() in {'inactive', 'failed', 'unknown'}:
-            return output.strip()
-        if cmd[:2] == ['systemctl', 'is-enabled'] and code == 1 and output.strip() in {'disabled', 'masked'}:
-            return output.strip()
+        output = output.strip()
+        if cmd[:2] == ['systemctl', 'is-active'] and code in {3, 4} and output in {'inactive', 'failed', 'unknown'}:
+            return ReadResult(output, 'available', code)
+        if cmd[:2] == ['systemctl', 'is-enabled'] and code == 1 and output in {'disabled', 'masked'}:
+            return ReadResult(output, 'available', code)
         # smartctl's health bits can be nonzero while stdout contains valid findings.
         if code and (cmd[0] != 'smartctl' or code & 3):
-            return ''
-        return output.strip()
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        return ''
+            if (cmd[0] == 'ping' and code == 1) or (cmd[0] == 'getent' and code == 2):
+                record(source, 'probe_no_response')
+            else:
+                record(source, 'command_failed')
+            return ReadResult(status='command_failed', exit_code=code)
+        # An empty running-container list is a valid result, not missing telemetry.
+        if not output and cmd != ['docker', 'ps', '--format', '{{.Names}}']:
+            record(source, 'empty_output')
+        return ReadResult(output, 'available', code)
+    except subprocess.TimeoutExpired:
+        record(source, 'timeout')
+        return ReadResult(status='timeout')
+    except (OSError, ValueError) as error:
+        record_exception(source, error, command=True)
+        return ReadResult(status='read_failed')
+
+
+def read_command(cmd, timeout=3, *, enabled=False):
+    return read_command_result(cmd, timeout, enabled=enabled).output
 
 
 def read_mdstat(*, enabled=False):
     """Read only the fixed kernel status file, with an explicit independent opt-in."""
     if not enabled:
+        record('mdraid', 'disabled')
         return ''
     from mdraid import MAX_MDSTAT_BYTES
     try:
         with open('/proc/mdstat', 'rb') as source:
             data = source.read(MAX_MDSTAT_BYTES + 1)
         if len(data) > MAX_MDSTAT_BYTES:
+            record('mdraid', 'invalid_output')
             return ''
-        return data.decode('utf-8')
-    except (OSError, UnicodeError):
+        text = data.decode('utf-8')
+        if not text.strip():
+            record('mdraid', 'empty_output')
+        return text
+    except (OSError, UnicodeError) as error:
+        record_exception('mdraid', error)
         return ''

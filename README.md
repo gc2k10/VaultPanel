@@ -2,7 +2,7 @@
 
 ![VaultPanel logo](frontend/assets/brand/vaultpanel.png)
 
-A read-only review build of the existing Flask dashboard, with a single Retro layout. The production-source intake has been reviewed and sanitized. **The main branch includes unreleased follow-up changes beyond v0.1.0-alpha. Use GitHub Releases for a fixed, verified archive. Neither is production-validated.**
+A read-only review build of the existing Flask dashboard, with a single Retro layout. The production-source intake has been reviewed and sanitized. **The main branch includes unreleased follow-up changes beyond v0.2.0-alpha. Use GitHub Releases for a fixed, verified archive. Neither is production-validated.**
 
 The dashboard reads CPU, memory, uptime and configured storage telemetry. Optional Linux command-based reads are disabled by default. All four administration endpoints return HTTP 403; backup, fan, LED and OLED operations are intentionally unavailable. The original hardware scripts are excluded from the application.
 
@@ -23,11 +23,13 @@ python app.py
 
 Open the loopback address `127.0.0.1:8090`; `/retro` is a compatibility alias for the same Retro layout. Do not run as root. The Flask development server is for local evaluation only. No service installer, privileged permissions, disk changes or deployment are performed by these steps.
 
-Configuration uses environment variables documented in [.env.example](.env.example) and [CONFIGURATION.md](docs/CONFIGURATION.md). The example is not loaded automatically. No private network address, service selection, disk name or host identity is bundled.
+Configuration accepts an optional local JSON file and environment overrides, documented in [CONFIGURATION.md](docs/CONFIGURATION.md). Copy [config.example.json](config.example.json) to the ignored `config.local.json`, adjust it locally, and validate it with `python scripts/check-config.py --config config.local.json`. Select it at startup with `VAULTPANEL_CONFIG`; example files are never loaded automatically. No private network address, service selection, disk name or host identity is bundled.
+
+The **F7 Diagnostics** tab explains configuration prerequisites and the latest read failures separately. It can identify disabled sources, missing tools, unavailable files, access failures, timeouts and unsupported output without displaying private configuration values. Available prerequisites are not a hardware health result. See [diagnostic behavior and limitations](docs/DIAGNOSTICS.md).
 
 ## Next candidate
 
-The working identifier is **v0.2.0-alpha (unreleased)**. [Changes and limitations](docs/releases/v0.2.0-alpha.md) · [Build/verify a source candidate](docs/CANDIDATE_WORKFLOW.md). Candidate artifacts never install on a NAS or create a release.
+The working identifier is **v0.3.0-alpha (unreleased)**, adding configuration and missing-reading diagnostics. [Build/verify a source candidate](docs/CANDIDATE_WORKFLOW.md). Candidate artifacts never install on a NAS or create a release. The published [v0.2.0-alpha](https://github.com/gc2k10/VaultPanel/releases/tag/v0.2.0-alpha) archive remains unchanged.
 
 ## Review and validation
 

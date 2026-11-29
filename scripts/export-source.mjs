@@ -21,7 +21,7 @@ export function exportSource(rootArg, manifestArg, destinationArg) {
       if (fs.lstatSync(file).isSymbolicLink()) throw new Error('Symlinks are not allowed');
     }
     const name = parts.at(-1);
-    if ((name.startsWith('.env') && name !== '.env.example') || /^id_(?:rsa|ed25519)/.test(name) || /\.(?:pem|key|p12|pfx|db|sqlite\d*|sql|dump|log|zip|gz|tar)$/i.test(name)) throw new Error('Sensitive file type excluded');
+    if (name === 'config.local.json' || (name.startsWith('.env') && name !== '.env.example') || /^id_(?:rsa|ed25519)/.test(name) || /\.(?:pem|key|p12|pfx|db|sqlite\d*|sql|dump|log|zip|gz|tar)$/i.test(name)) throw new Error('Sensitive file type excluded');
     const stat = fs.statSync(file);
     if (!stat.isFile() || stat.size > 2 * 1024 * 1024) throw new Error('Only regular source files up to 2 MiB are allowed');
     const data = fs.readFileSync(file);

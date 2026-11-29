@@ -4,10 +4,12 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import app
 from app import create_app
 import collectors
 
 fixture = json.loads((pathlib.Path(__file__).parent / 'browser' / 'telemetry.json').read_text())
+app.get_diagnostics = lambda settings: fixture['diagnostics']
 for name in ('overview', 'cooling', 'storage', 'services', 'network', 'alerts'):
     setattr(collectors, 'get_' + name, lambda name=name: fixture[name])
 

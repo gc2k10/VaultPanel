@@ -10,7 +10,7 @@ for (const layout of ['retro']) {
     await page.goto(`/original/${layout}.html`);
     await expect(page.getByText('DEMO — SYNTHETIC DATA ONLY', {exact:true})).toBeVisible();
     await expect(page.locator('#hostname')).toContainText('DEMO-NAS');
-    for (const tab of ['overview', 'cooling', 'storage', 'services', 'network', 'alerts']) {
+    for (const tab of ['overview', 'cooling', 'storage', 'services', 'network', 'alerts', 'diagnostics']) {
       await page.locator(`[data-tab="${tab}"]`).click();
       await expect(page.locator(`#tab-${tab}`)).toBeVisible();
       if (tab === 'overview' || tab === 'services') {

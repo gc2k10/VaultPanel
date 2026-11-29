@@ -41,9 +41,11 @@ test('export refuses traversal, secrets, directories, symlinks and partial valid
   const { root, manifest, dest } = fixture(t);
   fs.writeFileSync(path.join(root, 'safe.js'), 'safe');
   fs.writeFileSync(path.join(root, '.env'), 'sensitive');
+  fs.writeFileSync(path.join(root, 'config.local.json'), '{}');
+  assert.ok(scan(root).some(f => f.file === 'config.local.json' && f.rule === 'sensitive-filename'));
   fs.mkdirSync(path.join(root, 'folder'));
   fs.symlinkSync(path.join(root, 'safe.js'), path.join(root, 'link.js'));
-  for (const entry of ['../manifest', '/etc/passwd', '.env', 'folder', 'link.js', 'missing.js']) {
+  for (const entry of ['../manifest', '/etc/passwd', '.env', 'config.local.json', 'folder', 'link.js', 'missing.js']) {
     fs.writeFileSync(manifest, 'safe.js\n' + entry);
     assert.throws(() => exportSource(root, manifest, dest));
     assert.equal(fs.existsSync(dest), false);

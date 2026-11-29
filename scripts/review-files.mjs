@@ -43,7 +43,7 @@ export function scan(root) {
         if (name !== '.git') walk(path.join(file, name));
       }
     } else if (stat.isFile()) {
-      if (/^(?:\.env(?:\..+)?|id_rsa.*|id_ed25519.*)$/.test(path.basename(file)) && path.basename(file) !== '.env.example') findings.push({ file: relative, rule: 'sensitive-filename' });
+      if (path.basename(file) === 'config.local.json' || /^(?:\.env(?:\..+)?|id_rsa.*|id_ed25519.*)$/.test(path.basename(file)) && path.basename(file) !== '.env.example') findings.push({ file: relative, rule: 'sensitive-filename' });
       if (/\.(?:pem|key|p12|pfx|db|sqlite\d*|sql|dump|log|zip|gz|tar)$/i.test(file)) findings.push({ file: relative, rule: 'sensitive-file-type' });
       if (stat.size > 2 * 1024 * 1024) { findings.push({ file: relative, rule: 'oversize-not-inspected' }); return; }
       const data = fs.readFileSync(file);

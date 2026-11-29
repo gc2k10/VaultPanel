@@ -565,15 +565,63 @@ function renderPreviousAlerts() {
 });
 
 let refreshInProgress = false;
+
+function validDiagnosticEntry(entry) {
+  return entry !== null && typeof entry === 'object' &&
+    ['id', 'label', 'status', 'message', 'next_step'].every(key => typeof entry[key] === 'string');
+}
+
+function renderDiagnosticEntries(id, entries) {
+  const target = $(id);
+  if (!target) return;
+  target.innerHTML = '';
+  for (const entry of entries) {
+    const row = document.createElement('div');
+    row.className = 'diagnostic-entry';
+    row.innerHTML = safeHtml`<h3>${entry.label || 'Telemetry'} — ${String(entry.status || 'unknown').replaceAll('_', ' ').toUpperCase()}</h3><p>${entry.message || ''}</p><p>${entry.next_step || ''}</p>`;
+    target.appendChild(row);
+  }
+}
+
+function renderDiagnostics(data) {
+  if (!data || data.kind !== 'preflight' || !Array.isArray(data.checks) || !data.checks.every(validDiagnosticEntry)) {
+    renderDiagnosticEntries('diagnosticsChecks', []);
+    if ($('diagnosticsStatus')) $('diagnosticsStatus').textContent = 'Configuration checks unavailable; telemetry can still refresh.';
+    return;
+  }
+  renderDiagnosticEntries('diagnosticsChecks', data.checks);
+  if ($('diagnosticsStatus')) $('diagnosticsStatus').textContent = 'Prerequisites only: available tools and files do not prove a successful reading or healthy hardware.';
+}
+
+function renderReadIssues(payloads) {
+  const unique = new Map();
+  let malformed = false;
+  for (const payload of payloads) {
+    const issues = payload._diagnostics ?? [];
+    if (!Array.isArray(issues)) { malformed = true; continue; }
+    for (const issue of issues) {
+      if (!validDiagnosticEntry(issue)) { malformed = true; continue; }
+      unique.set(`${issue.id}:${issue.status}`, issue);
+    }
+  }
+  renderDiagnosticEntries('readIssues', [...unique.values()]);
+  if ($('readIssuesStatus')) $('readIssuesStatus').textContent = unique.size
+    ? `${unique.size} distinct read issues in the latest refresh. Disabled and optional sources may be expected.`
+    : 'No read issues reported in this refresh. This is not a hardware health assessment.';
+  if (malformed && $('readIssuesStatus')) $('readIssuesStatus').textContent = 'Some read explanations are unavailable. Valid telemetry can still be displayed.';
+}
+
 async function refreshAll() {
   if (refreshInProgress) return;
   refreshInProgress = true;
   try {
     const results = await Promise.allSettled([
       fetchJson('/api/overview'), fetchJson('/api/cooling'), fetchJson('/api/storage'),
-      fetchJson('/api/services'), fetchJson('/api/network'), fetchJson('/api/alerts')
+      fetchJson('/api/services'), fetchJson('/api/network'), fetchJson('/api/alerts'),
+      fetchJson('/api/diagnostics')
     ]);
-    if (results.some(result => result.status === 'rejected')) throw new Error('Telemetry unavailable');
+    renderDiagnostics(results[6].status === 'fulfilled' ? results[6].value : null);
+    if (results.slice(0, 6).some(result => result.status === 'rejected')) throw new Error('Telemetry unavailable');
     const [overview, cooling, storage, services, network, alerts] = results.map(result => result.value);
     renderOverview(overview);
     renderCooling(cooling);
@@ -581,9 +629,11 @@ async function refreshAll() {
     renderServices(services);
     renderNetwork(network);
     renderAlerts(alerts);
+    renderReadIssues([overview, cooling, storage, services, network, alerts]);
     if ($('telemetryStatus')) $('telemetryStatus').textContent = 'READ-ONLY — telemetry refreshed; unavailable checks remain unknown.';
   } catch (error) {
     if ($('globalStatus')) $('globalStatus').textContent = 'STALE';
+    if ($('readIssuesStatus')) $('readIssuesStatus').textContent = 'Telemetry refresh failed. Read issues below may be outdated; retrying automatically.';
     if ($('telemetryStatus')) $('telemetryStatus').textContent = 'Telemetry unavailable. Displayed values may be outdated; retrying automatically.';
   } finally {
     refreshInProgress = false;
@@ -669,6 +719,7 @@ document.addEventListener('keydown', (e) => {
   else if (key === 'F4') { e.preventDefault(); activateTab('services'); }
   else if (key === 'F5') { e.preventDefault(); activateTab('network'); }
   else if (key === 'F6') { e.preventDefault(); activateTab('alerts'); }
+  else if (key === 'F7') { e.preventDefault(); activateTab('diagnostics'); }
 });
 
 (async () => {

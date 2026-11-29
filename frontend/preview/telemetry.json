@@ -171,5 +171,18 @@
         "message": "Demonstration only: every reading is fictional. No NAS connection."
       }
     ]
+  },
+  "diagnostics": {
+    "kind": "preflight",
+    "read_only": true,
+    "checks": [
+      {
+        "id": "smart",
+        "label": "SMART readings",
+        "status": "disabled",
+        "message": "Command reads are disabled (synthetic example).",
+        "next_step": "Leave disabled unless this optional source is needed."
+      }
+    ]
   }
 }

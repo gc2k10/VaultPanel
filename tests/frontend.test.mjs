@@ -38,12 +38,29 @@ for (const script of ['app_retro.js']) {
       renderCooling({fans: [{label: evil, rpm: evil}], led: {}});
       renderStorage({root: {}, btrfs: {}, devices: [{name: evil, model: evil, size: evil, smart_health: evil, temperature_c: evil}]});
       renderAlerts({alerts: [{source: evil, message: evil, level: evil}], history: [{timestamp: evil, message: evil}]});
+      renderDiagnostics({kind: 'preflight', checks: [{id: 'test', label: evil, status: evil, message: evil, next_step: evil}]});
+      renderReadIssues([{_diagnostics: [{id: 'test', label: evil, status: evil, message: evil, next_step: evil}]}]);
     `, context);
     const html = elements.map(el => el.innerHTML).join('\n');
     assert.ok(html.includes('&lt;'));
     assert.doesNotMatch(html, /<img/i);
   });
 }
+
+test('diagnostics distinguish prerequisites from read outcomes and deduplicate reports', () => {
+  const {context} = harness('app_retro.js');
+  vm.runInContext(`
+    renderDiagnostics({kind:'preflight', checks:[]});
+    const issue = {id:'smart', label:'SMART', status:'missing_tool', message:'Unavailable', next_step:'Check dependency'};
+    renderReadIssues([{_diagnostics:[issue]}, {_diagnostics:[issue]}]);
+  `, context);
+  assert.match(vm.runInContext("document.getElementById('diagnosticsStatus').textContent", context), /do not prove/);
+  assert.match(vm.runInContext("document.getElementById('readIssuesStatus').textContent", context), /1 distinct/);
+  assert.match(vm.runInContext("document.getElementById('readIssues').children[0].innerHTML", context), /MISSING TOOL/);
+  vm.runInContext('renderDiagnostics(null); renderReadIssues([{}]);', context);
+  assert.match(vm.runInContext("document.getElementById('diagnosticsStatus').textContent", context), /unavailable/);
+  assert.match(vm.runInContext("document.getElementById('readIssuesStatus').textContent", context), /not a hardware health assessment/);
+});
 
 for (const script of ['app_retro.js']) {
   test(`${script}: RAID membership is independent of a successful BTRFS scrub`, () => {
@@ -62,3 +79,14 @@ for (const script of ['app_retro.js']) {
     }
   });
 }
+
+ test('malformed optional diagnostics do not throw or prevent telemetry rendering', () => {
+  const {context} = harness('app_retro.js');
+  vm.runInContext(`
+    renderDiagnostics({kind:'preflight', checks:[null]});
+    renderReadIssues([{_diagnostics: 'wrong'}, {_diagnostics:[null, {}]}]);
+    renderServices({services:[]});
+  `, context);
+  assert.match(vm.runInContext("document.getElementById('diagnosticsStatus').textContent", context), /checks unavailable/);
+  assert.match(vm.runInContext("document.getElementById('readIssuesStatus').textContent", context), /Some read explanations are unavailable/);
+});

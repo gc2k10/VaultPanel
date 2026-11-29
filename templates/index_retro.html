@@ -36,6 +36,7 @@
       <button class="nav-btn" data-tab="services" aria-controls="tab-services" aria-pressed="false">F4 SERVICES</button>
       <button class="nav-btn" data-tab="network" aria-controls="tab-network" aria-pressed="false">F5 NETWORK</button>
       <button class="nav-btn" data-tab="alerts" aria-controls="tab-alerts" aria-pressed="false">F6 ALERTS</button>
+      <button class="nav-btn" data-tab="diagnostics" aria-controls="tab-diagnostics" aria-pressed="false">F7 DIAGNOSTICS</button>
 
     </nav>
 
@@ -265,6 +266,22 @@
         <div id="alertsList"></div>
 <div class="subsection-title">&gt; PREVIOUS ALERTS</div>
 <div id="alertsHistory"></div>
+      </div>
+    </section>
+
+    <section id="tab-diagnostics" class="tab">
+      <div class="terminal-section">
+        <h2>&gt; CONFIGURATION CHECKS</h2>
+        <p>Configure optional sources in a local JSON file selected by VAULTPANEL_CONFIG. Environment variables override the file. Restart the application after changes.</p>
+        <p>Run <code>python scripts/check-config.py --config config.local.json</code> before starting. See docs/CONFIGURATION.md for the settings and safe examples. Access tokens belong in the environment only.</p>
+        <p id="diagnosticsStatus" role="status">Waiting for configuration checks.</p>
+        <div id="diagnosticsChecks"></div>
+      </div>
+      <div class="terminal-section">
+        <h2>&gt; LATEST READ ISSUES</h2>
+        <p id="readIssuesStatus" role="status">Waiting for telemetry.</p>
+        <div id="readIssues"></div>
+        <p>These explanations contain no configured paths, service identifiers, probe targets or command output. Hardware controls and backups remain disabled.</p>
       </div>
     </section>
 

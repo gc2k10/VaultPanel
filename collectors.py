@@ -1,5 +1,6 @@
 from __future__ import annotations
 import glob
+import ipaddress
 import json
 import os
 import platform
@@ -8,11 +9,12 @@ import socket
 import psutil
 import re
 from config import settings
-from hardware import read_command, disabled_operation, read_mdstat
+from hardware import read_command, read_command_result, disabled_operation, read_mdstat
 from mdraid import parse_mdstat
 from telemetry import read_state, read_text
 from datetime import datetime
 from typing import Any
+from read_observations import record, record_exception
 
 SERVICES = settings.services
 
@@ -39,18 +41,16 @@ def parse_float(s: str) -> float | None:
 
 def get_cpu_temp() -> float | None:
     text = run(['vcgencmd', 'measure_temp'])
-    if 'temp=' in text:
-        try:
-            return float(text.split('=')[1].replace("'C", ''))
-        except Exception:
-            pass
-    path = '/sys/class/thermal/thermal_zone0/temp'
-    if os.path.exists(path):
-        try:
-            with open(path) as f:
-                return round(int(f.read().strip()) / 1000.0, 1)
-        except Exception:
-            pass
+    if text:
+        match = re.fullmatch(r"temp=(-?\d+(?:\.\d+)?)'C", text.strip())
+        if match:
+            return float(match.group(1))
+        record('cpu_temperature_command', 'invalid_output')
+    try:
+        with open('/sys/class/thermal/thermal_zone0/temp') as source:
+            return round(int(source.read(128).strip()) / 1000.0, 1)
+    except (OSError, ValueError) as error:
+        record_exception('cpu_temperature', error)
     return None
 
 def get_last_backup():
@@ -103,14 +103,16 @@ def get_loadavg() -> dict[str, float | None]:
     try:
         one, five, fifteen = os.getloadavg()
         return {'1m': round(one, 2), '5m': round(five, 2), '15m': round(fifteen, 2)}
-    except Exception:
+    except Exception as error:
+        record_exception('load_average', error)
         return {'1m': None, '5m': None, '15m': None}
 
 
 def get_cpu_usage() -> float | None:
     try:
         return round(psutil.cpu_percent(interval=0.2), 1)
-    except Exception:
+    except Exception as error:
+        record_exception('cpu_usage', error)
         return None
 
 def get_mem_usage() -> dict[str, Any]:
@@ -119,7 +121,8 @@ def get_mem_usage() -> dict[str, Any]:
         return {'total_mb': round(memory.total / 1024**2),
                 'used_mb': round((memory.total - memory.available) / 1024**2),
                 'free_mb': round(memory.available / 1024**2), 'used_pct': memory.percent}
-    except Exception:
+    except Exception as error:
+        record_exception('memory', error)
         return {'total_mb': None, 'used_mb': None, 'free_mb': None, 'used_pct': None}
 
 
@@ -131,7 +134,8 @@ def get_uptime() -> str:
         hours, rem = divmod(rem, 3600)
         mins, _ = divmod(rem, 60)
         return f'{days}d {hours}h {mins}m'
-    except Exception:
+    except Exception as error:
+        record_exception('uptime', error)
         return 'unknown'
 
 
@@ -146,7 +150,8 @@ def disk_usage(path: str = '/') -> dict[str, Any]:
             'free_gb': round(usage.free / 1024**3, 1),
             'used_pct': used_pct,
         }
-    except Exception:
+    except Exception as error:
+        record_exception('storage', error)
         return {'path': path, 'total_gb': None, 'used_gb': None, 'free_gb': None, 'used_pct': None}
 
 
@@ -169,22 +174,42 @@ def get_ip_addresses() -> dict[str, str | None]:
 
 
 def check_internet() -> bool | None:
-    if not settings.command_reads or not settings.ping_target:
+    if not settings.ping_target:
+        record('ping', 'not_configured')
         return None
-    output = run(['ping', '-c', '1', '-W', '1', settings.ping_target])
-    return '1 received' in output or '1 packets received' in output
+    result = read_command_result(['ping', '-c', '1', '-W', '1', settings.ping_target],
+                                 enabled=settings.command_reads)
+    if result.status != 'available':
+        return False if result.exit_code == 1 else None
+    if '1 received' in result.output or '1 packets received' in result.output:
+        return True
+    record('ping', 'invalid_output')
+    return None
 
 
 def check_dns() -> bool | None:
-    if not settings.command_reads or not settings.dns_target:
+    if not settings.dns_target:
+        record('dns', 'not_configured')
         return None
-    return bool(run(['getent', 'hosts', settings.dns_target]))
+    result = read_command_result(['getent', 'hosts', settings.dns_target],
+                                 enabled=settings.command_reads)
+    if result.status != 'available':
+        return False if result.exit_code == 2 else None
+    if result.output:
+        try:
+            ipaddress.ip_address(result.output.split()[0])
+            return True
+        except ValueError:
+            record('dns', 'invalid_output')
+    return None
 
 
 def systemd_status(name: str) -> dict[str, Any]:
     active = run(['systemctl', 'is-active', name])
     enabled = run(['systemctl', 'is-enabled', name])
     since = run(["systemctl", "show", name, "-p", "ActiveEnterTimestamp", "--value"])
+    if active and active not in {'active', 'inactive', 'failed'}:
+        record('systemd', 'missing_source' if active == 'unknown' else 'invalid_output')
     return {
         'active': (active == 'active') if active in {'active', 'inactive', 'failed'} else None,
         'active_text': active or 'unknown',
@@ -196,7 +221,10 @@ def systemd_status(name: str) -> dict[str, Any]:
 def get_fans() -> list[dict[str, Any]]:
     fans = []
     seen = set()
-    for path in sorted(glob.glob('/sys/class/hwmon/hwmon*/fan*_input')):
+    paths = sorted(glob.glob('/sys/class/hwmon/hwmon*/fan*_input'))
+    if not paths:
+        record('fans', 'missing_source')
+    for path in paths:
         try:
             label = os.path.basename(path).replace('_input', '').upper()
             if path in seen:
@@ -205,13 +233,14 @@ def get_fans() -> list[dict[str, Any]]:
             with open(path) as f:
                 rpm = int(f.read().strip())
             fans.append({'label': label, 'rpm': rpm})
-        except Exception:
+        except Exception as error:
+            record_exception('fans', error)
             continue
     return fans
 
 
 def detect_led_state() -> dict[str, Any]:
-    state = read_state(settings.state_dir / 'led.json')
+    state = read_state(settings.state_dir / 'led.json', source='led_state')
     return {
         'scene': state.get('scene'), 'mode': state.get('mode'),
         'color': state.get('color'), 'brightness': state.get('brightness'),
@@ -246,12 +275,14 @@ def list_block_devices() -> list[dict[str, Any]]:
                 })
 
     except Exception:
-        pass
+        if out:
+            record('block_devices', 'invalid_output')
 
     return devices
 
 def smart_temperature(device: str) -> float | None:
     if device not in settings.smart_devices:
+        record('smart', 'not_configured')
         return None
     out = run(['smartctl', '-a', device], timeout=5)
     for line in out.splitlines():
@@ -260,12 +291,17 @@ def smart_temperature(device: str) -> float | None:
             return float(match.group(1))
         fields = line.split()
         if len(fields) >= 10 and fields[1] in {'Temperature_Celsius', 'Airflow_Temperature_Cel'}:
-            return parse_float(fields[9])
+            value = parse_float(fields[9])
+            if value is not None:
+                return value
+    if out:
+        record('smart_temperature', 'invalid_output')
     return None
 
 
 def smart_health(device: str) -> str:
     if device not in settings.smart_devices:
+        record('smart', 'not_configured')
         return 'unknown'
     out = run(['smartctl', '-a', device], timeout=5)
     warning = re.search(r'^Critical Warning:\s*(0x[0-9a-fA-F]+|\d+)\s*$', out, re.M)
@@ -275,6 +311,8 @@ def smart_health(device: str) -> str:
     assessment = re.search(r'^SMART overall-health self-assessment test result:\s*(\S+)', out, re.M)
     if assessment:
         return 'PASSED' if assessment.group(1) == 'PASSED' else 'CHECK'
+    if out:
+        record('smart_health', 'invalid_output')
     return 'unknown'
 
 
@@ -293,6 +331,8 @@ def btrfs_status(path: str = '/') -> dict[str, Any]:
         errors = True
     known_fs = bool(re.search(r'\buuid:', fs_show, re.I))
     healthy = False if degraded or errors else (True if known_fs and completed and clean else None)
+    if healthy is None and (fs_show or scrub):
+        record('btrfs', 'unverified' if known_fs else 'invalid_output')
     return {'filesystem_show': fs_show, 'scrub_status': scrub,
             'degraded': degraded, 'healthy': healthy}
 
@@ -339,12 +379,14 @@ def get_overview() -> dict[str, Any]:
     }
 
 def get_rear_fans_state() -> str:
-    text = read_text(settings.state_dir / 'fan-control.state')
+    text = read_text(settings.state_dir / 'fan-control.state', source='rear_fan_state')
     for line in text.splitlines():
         if line == 'LAST_REAR=on':
             return 'ON'
         if line == 'LAST_REAR=off':
             return 'OFF'
+    if text:
+        record('rear_fan_state', 'invalid_output')
     return 'UNKNOWN'
 
 
@@ -352,7 +394,7 @@ def get_cooling() -> dict[str, Any]:
     cpu_temp = get_cpu_temp()
     led = detect_led_state()
     led['oled_mode'] = get_oled_mode()
-    fan_state = read_state(settings.state_dir / 'fans.json')
+    fan_state = read_state(settings.state_dir / 'fans.json', source='fan_state')
     return {
         'cpu_temp_c': cpu_temp, 'fans': get_fans(),
         'thermal_status': classify_status(cpu_temp, ALERT_THRESHOLDS['cpu_warn'], ALERT_THRESHOLDS['cpu_crit']),
@@ -364,11 +406,9 @@ def get_cooling() -> dict[str, Any]:
 def get_snapshot_info():
     path = settings.snapshot_dir
     if not path:
+        record('snapshots', 'not_configured')
         return {"snapshot_count": None, "newest_snapshot": None}
     try:
-        if not os.path.exists(path):
-            return {"snapshot_count": None, "newest_snapshot": None}
-
         snapshots = [
             d for d in os.listdir(path)
             if os.path.isdir(os.path.join(path, d))
@@ -391,7 +431,8 @@ def get_snapshot_info():
             "newest_snapshot": newest,
         }
 
-    except Exception:
+    except Exception as error:
+        record_exception('snapshots', error)
         return {"snapshot_count": None, "newest_snapshot": None}
 
 def get_storage() -> dict[str, Any]:
@@ -401,22 +442,21 @@ def get_storage() -> dict[str, Any]:
     devices = list_block_devices()
     snapshot_info = get_snapshot_info()
     nvme_temps = {}
+    if not settings.smart_devices:
+        record('smart', 'not_configured')
     for device in settings.smart_devices:
-        dev = os.path.basename(device)
-        out = run(['smartctl', '-a', device])
-        for line in out.splitlines():
-            if line.strip().startswith("Temperature:"):
-                parts = line.split()
-                for token in parts:
-                    if token.isdigit():
-                        nvme_temps[dev] = f"{token} C"
-                        break
-                break
+        temperature = smart_temperature(device)
+        if temperature is not None:
+            nvme_temps[os.path.basename(device)] = f"{temperature:g} C"
+    mdstat = read_mdstat(enabled=settings.mdraid_reads)
+    mdraid = parse_mdstat(mdstat)
+    if mdstat and (not mdraid['available'] or any(a['status'] == 'unknown' for a in mdraid['arrays'])):
+        record('mdraid', 'invalid_output')
     return {
         'root': root,
         'devices': devices,
         'btrfs': btrfs,
-        'mdraid': parse_mdstat(read_mdstat(enabled=settings.mdraid_reads)),
+        'mdraid': mdraid,
         'nvme_temps': nvme_temps,
         'mountpoint': storage_mount,
         'snapshot_count': snapshot_info['snapshot_count'],
@@ -471,13 +511,17 @@ def docker_started_at(container: str) -> str:
 
 def get_services() -> dict[str, Any]:
     items = []
-    docker_output = run(["docker", "ps", "--format", "{{.Names}}"] )
-    docker_names = docker_output.splitlines()
+    if not SERVICES:
+        record('services', 'not_configured')
+    docker_result = (read_command_result(["docker", "ps", "--format", "{{.Names}}"],
+                                         enabled=settings.command_reads)
+                     if any('docker' in service for service in SERVICES) else None)
+    docker_names = docker_result.output.splitlines() if docker_result else []
 
     for service in SERVICES:
         if 'docker' in service:
             container = service['docker']
-            is_active = (container in docker_names) if docker_output else None
+            is_active = (container in docker_names) if docker_result and docker_result.status == 'available' else None
             started = docker_started_at(container) if is_active else ''
             status = {
                 'active': is_active,
@@ -492,6 +536,7 @@ def get_services() -> dict[str, Any]:
 
         items.append({
             'name': service['name'],
+            'description': service.get('description'),
             'systemd': backend_name,
             'port': service['port'],
             'panel': service['panel'],

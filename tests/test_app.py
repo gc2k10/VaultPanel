@@ -38,18 +38,35 @@ class AppTests(unittest.TestCase):
 
     def test_read_routes_with_mock_collectors(self):
         for name in ('overview', 'cooling', 'storage', 'services', 'network'):
-            with patch.object(collectors, 'get_' + name, return_value={'mock': name}):
+            with patch.object(collectors, 'get_' + name, return_value={'mock': name, '_diagnostics': []}):
                 response = self.client.get('/api/' + name)
-                self.assertEqual(response.json, {'mock': name})
+                self.assertEqual(response.json, {'mock': name, '_diagnostics': []})
                 self.assertEqual(response.headers['Cache-Control'], 'no-store')
         with patch.object(collectors, 'get_overview', return_value={'mock': True}), patch('subprocess.run') as run:
-            self.assertEqual(self.client.get('/api/system').json, {'mock': True})
+            self.assertEqual(self.client.get('/api/system').json, {'mock': True, '_diagnostics': []})
             run.assert_not_called()
 
     def test_alert_get_does_not_persist_history(self):
         with patch.object(collectors, 'get_alerts', return_value={'alerts': []}), patch('builtins.open') as opened:
             self.assertEqual(self.client.get('/api/alerts').json['history'], [])
             opened.assert_not_called()
+
+    def test_diagnostics_is_guarded_and_read_observations_are_request_local(self):
+        from read_observations import record
+        payload = {'kind': 'preflight', 'checks': []}
+        with patch('app.get_diagnostics', return_value=payload) as checks:
+            self.assertEqual(self.client.get('/api/diagnostics').json, payload)
+            self.assertEqual(self.client.get('/api/diagnostics', environ_overrides={'REMOTE_ADDR': '192.0.2.1'}).status_code, 403)
+            secured = app.create_app({'ACCESS_TOKEN': 'synthetic-test-token'}).test_client()
+            self.assertEqual(secured.get('/api/diagnostics').status_code, 401)
+            checks.assert_called_once()
+        def observed():
+            record('smart', 'timeout')
+            return {}
+        with patch.object(collectors, 'get_storage', side_effect=observed):
+            self.assertEqual(self.client.get('/api/storage').json['_diagnostics'][0]['status'], 'timeout')
+        with patch.object(collectors, 'get_storage', return_value={}):
+            self.assertEqual(self.client.get('/api/storage').json['_diagnostics'], [])
 
     def test_host_remote_and_authentication_guards(self):
         self.assertEqual(self.client.get('/api/capabilities', headers={'Host': 'attacker.invalid'}).status_code, 400)
@@ -119,7 +136,7 @@ class CollectorTests(unittest.TestCase):
 
     def test_service_names_are_exact(self):
         config = Settings(services=({'name': 'Example', 'docker': 'example', 'port': None, 'panel': None},))
-        with patch.object(collectors, 'settings', config), patch.object(collectors, 'SERVICES', config.services), patch.object(collectors, 'run', return_value='example-other'):
+        with patch.object(collectors, 'settings', config), patch.object(collectors, 'SERVICES', config.services), patch.object(collectors, 'read_command_result', return_value=hardware.ReadResult('example-other', 'available', 0)):
             self.assertFalse(collectors.get_services()['services'][0]['active'])
 
     def test_only_one_fan_function_survives(self):
