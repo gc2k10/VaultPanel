@@ -31,7 +31,7 @@ def build(version, root=ROOT, output=None):
             raise ValueError('Unsafe source entry')
         if any(part in {'.git', 'private-intake', 'private-source', 'node_modules', '.venv', 'state', '__pycache__'} for part in path.parts):
             raise ValueError('Forbidden runtime/private path')
-        if (path.name.startswith('.env') and path.name != '.env.example') or path.suffix.lower() in {'.key', '.pem', '.p12', '.pfx', '.db', '.log', '.zip', '.gz', '.tar', '.sql', '.dump'}:
+        if path.name == 'config.local.json' or (path.name.startswith('.env') and path.name != '.env.example') or path.suffix.lower() in {'.key', '.pem', '.p12', '.pfx', '.db', '.log', '.zip', '.gz', '.tar', '.sql', '.dump'}:
             raise ValueError('Forbidden sensitive/archive filename')
         entries.append((name, int(mode, 8), git('cat-file', 'blob', sha)))
     output = Path(output) if output is not None else root / 'dist' / 'candidates' / version

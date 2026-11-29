@@ -57,7 +57,7 @@ class CandidatePackagingTests(unittest.TestCase):
         self.assertFalse((self.base / 'candidate').exists())
 
     def test_rejects_sensitive_names_and_symlinks(self):
-        for index, name in enumerate(['.env', 'private-source/raw.py', 'server.pem', 'export.sql', 'state/fans.json', 'linked']):
+        for index, name in enumerate(['.env', 'config.local.json', 'private-source/raw.py', 'server.pem', 'export.sql', 'state/fans.json', 'linked']):
             p = self.repo / name
             p.parent.mkdir(exist_ok=True)
             if name == 'linked':

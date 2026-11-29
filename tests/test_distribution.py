@@ -26,7 +26,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('Unexpected command'))
                   '/static/js/app_retro.js', '/static/js/safe-html.js']:
         response = client.get(route)
         assert response.status_code == 200, route
-    for name in ['overview', 'cooling', 'storage', 'services', 'network', 'alerts', 'system', 'capabilities']:
+    for name in ['overview', 'cooling', 'storage', 'services', 'network', 'alerts', 'system', 'capabilities', 'diagnostics']:
         response = client.get('/api/' + name)
         assert response.status_code == 200 and isinstance(response.json, dict), name
     capabilities = client.get('/api/capabilities').json
@@ -36,7 +36,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('Unexpected command'))
         assert response.status_code == 403 and response.json['ok'] is False, name
     command.assert_not_called()
     connection.assert_not_called()
-print('Source ZIP smoke passed: pages/assets, 8 APIs, 4 denied writes; no commands or connections')
+print('Source ZIP smoke passed: pages/assets, 9 APIs, 4 denied writes; no commands or connections')
 '''
 
 

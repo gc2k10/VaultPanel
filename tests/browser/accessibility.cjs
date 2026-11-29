@@ -19,7 +19,7 @@ const fs = require('node:fs');
       assert.equal(await page.locator('main').evaluate(e => getComputedStyle(e).animationName), 'none');
       assert.equal(await page.locator('.terminal-title').evaluate(e => getComputedStyle(e, '::after').animationName), 'none');
       await page.evaluate(axe.source);
-      for (const tab of ['overview', 'cooling', 'storage', 'services', 'network', 'alerts']) {
+      for (const tab of ['overview', 'cooling', 'storage', 'services', 'network', 'alerts', 'diagnostics']) {
         const button = page.locator(`[data-tab="${tab}"]`);
         await button.focus();
         await page.keyboard.press('Enter');

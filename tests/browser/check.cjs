@@ -21,7 +21,7 @@ const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'telemetry.json'
         await page.goto('http://127.0.0.1:8091' + route);
         await page.getByText('telemetry refreshed', {exact: false}).waitFor();
         assert.equal(await page.locator('#hostname').textContent(), 'example-host');
-        for (const tab of ['overview', 'cooling', 'storage', 'services', 'network', 'alerts']) {
+        for (const tab of ['overview', 'cooling', 'storage', 'services', 'network', 'alerts', 'diagnostics']) {
           await page.locator(`[data-tab="${tab}"]`).click();
           assert.ok(await page.locator(`#tab-${tab}`).isVisible());
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${route} ${width} ${tab}: horizontal overflow`);
@@ -29,6 +29,8 @@ const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'telemetry.json'
         assert.equal(await page.locator('button.action-btn:not([disabled]), button.preset-btn:not([disabled])').count(), 0);
         assert.deepEqual(writes, []);
         assert.deepEqual(errors, []);
+        assert.match(await page.locator('#diagnosticsStatus').textContent(), /Prerequisites only/);
+        assert.match(await page.locator('#readIssues').textContent(), /MISSING TOOL/);
         const dest = process.env.VAULTPANEL_SCREENSHOTS;
         if (dest) {
           fs.mkdirSync(dest, {recursive: true});
@@ -58,6 +60,24 @@ const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'telemetry.json'
       passed++;
       console.log(`PASS ${route}: hostile telemetry displayed as text`);
       await page.close();
+
+      const diagnosticPage = await browser.newPage();
+      await diagnosticPage.route('**/api/diagnostics', r => r.fulfill({status: 503, body: '{}'}));
+      await diagnosticPage.goto('http://127.0.0.1:8091' + route);
+      await diagnosticPage.getByText('telemetry refreshed', {exact: false}).waitFor();
+      await diagnosticPage.keyboard.press('F7');
+      assert.ok(await diagnosticPage.locator('#tab-diagnostics').isVisible());
+      assert.match(await diagnosticPage.locator('#diagnosticsStatus').textContent(), /checks unavailable/);
+      assert.notEqual(await diagnosticPage.locator('#globalStatus').textContent(), 'STALE');
+      await diagnosticPage.unroute('**/api/diagnostics');
+      await diagnosticPage.getByText('Prerequisites only:', {exact: false}).waitFor({timeout: 12000});
+      await diagnosticPage.route('**/api/diagnostics', r => r.fulfill({json: {kind:'preflight', checks:[{id:'synthetic', label:'<img src=x onerror="window.attacked=true">', status:'unknown', message:'Synthetic', next_step:'Review configuration'}]}}));
+      await diagnosticPage.locator('#diagnosticsChecks').getByText(/<img/i).waitFor({timeout: 12000});
+      assert.equal(await diagnosticPage.locator('#diagnosticsChecks img').count(), 0);
+      assert.equal(await diagnosticPage.evaluate(() => window.attacked), undefined);
+      passed++;
+      console.log(`PASS ${route}: diagnostics recovery, F7 navigation and escaped explanations`);
+      await diagnosticPage.close();
 
       const raidPage = await browser.newPage();
       let raidEvidence = {available: false, arrays: []};

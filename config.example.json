@@ -1,0 +1,11 @@
+{
+  "storage_mount": "/",
+  "snapshot_dir": "",
+  "state_dir": "state",
+  "smart_devices": [],
+  "services": [],
+  "mdraid_reads": false,
+  "command_reads": false,
+  "ping_target": "",
+  "dns_target": ""
+}

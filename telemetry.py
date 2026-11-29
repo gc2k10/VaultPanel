@@ -3,34 +3,48 @@ import json
 import os
 import re
 import stat
+from read_observations import record, record_exception
 
 MAX_STATE_BYTES = 4096
 
 
-def read_text(path):
+def read_text(path, *, source='state_file'):
     descriptor = None
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
         metadata = os.fstat(descriptor)
         if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > MAX_STATE_BYTES:
+            record(source, 'invalid_output')
             return ''
         with os.fdopen(descriptor, 'rb') as stream:
             descriptor = None
             data = stream.read(MAX_STATE_BYTES + 1)
-        return data.decode('utf-8') if len(data) <= MAX_STATE_BYTES else ''
-    except (OSError, UnicodeError):
+        if len(data) > MAX_STATE_BYTES:
+            record(source, 'invalid_output')
+            return ''
+        text = data.decode('utf-8')
+        if not text.strip():
+            record(source, 'empty_output')
+        return text
+    except (OSError, UnicodeError) as error:
+        record_exception(source, error)
         return ''
     finally:
         if descriptor is not None:
             os.close(descriptor)
 
 
-def read_state(path):
+def read_state(path, *, source='state_file'):
+    text = read_text(path, source=source)
+    if not text:
+        return {}
     try:
-        data = json.loads(read_text(path))
+        data = json.loads(text)
     except (ValueError, TypeError):
+        record(source, 'invalid_output')
         return {}
     if not isinstance(data, dict):
+        record(source, 'invalid_output')
         return {}
     clean = {}
     choices = {
@@ -48,4 +62,6 @@ def read_state(path):
         clean['color'] = data['color']
     if isinstance(data.get('scene'), str) and len(data['scene']) <= 64:
         clean['scene'] = data['scene']
+    if not clean:
+        record(source, 'invalid_output')
     return clean

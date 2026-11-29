@@ -6,6 +6,8 @@ from werkzeug.exceptions import HTTPException
 from config import settings
 import collectors
 from hardware import disabled_operation
+from diagnostics import get_diagnostics
+from read_observations import collect_observations
 
 
 def create_app(config=None):
@@ -52,19 +54,30 @@ def create_app(config=None):
 
     for name in ('overview', 'cooling', 'storage', 'services', 'network'):
         def read(name=name):
-            return jsonify(getattr(collectors, 'get_' + name)())
+            with collect_observations() as observations:
+                payload = getattr(collectors, 'get_' + name)()
+            return jsonify({**payload, '_diagnostics': observations})
         app.add_url_rule('/api/' + name, name, read, methods=['GET'])
 
     @app.get('/api/alerts')
     def alerts():
-        payload = collectors.get_alerts()
+        with collect_observations() as observations:
+            payload = collectors.get_alerts()
         return jsonify(alerts=payload['alerts'], history=[],
+                       _diagnostics=observations,
                        generated_at=datetime.now(timezone.utc).isoformat())
+
+    @app.get('/api/diagnostics')
+    def diagnostics():
+        # Prerequisite checks do not execute commands or perform network probes.
+        return jsonify(get_diagnostics(settings))
 
     @app.get('/api/system')
     def system():
         # The old endpoint executed a deployment-specific shell script.
-        return jsonify(collectors.get_overview())
+        with collect_observations() as observations:
+            payload = collectors.get_overview()
+        return jsonify({**payload, '_diagnostics': observations})
 
     @app.get('/api/capabilities')
     def capabilities():
