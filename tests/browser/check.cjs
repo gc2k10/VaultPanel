@@ -131,6 +131,7 @@ const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'telemetry.json'
       });
       await slowPage.route('**/api/services', r => r.fulfill({status: 503, body: '{}'}));
       await slowPage.goto('http://127.0.0.1:8091' + route);
+      await slowPage.waitForFunction(() => document.getElementById('freshness-network').textContent.includes('Updated'));
       await slowPage.waitForTimeout(6000);
       assert.ok(healthyRequests >= 2, 'Healthy sections must refresh while another request hangs');
       assert.match(await slowPage.locator('#freshness-network').textContent(), /last successful response: (?!none)/);
