@@ -90,3 +90,33 @@ for (const script of ['app_retro.js']) {
   assert.match(vm.runInContext("document.getElementById('diagnosticsStatus').textContent", context), /checks unavailable/);
   assert.match(vm.runInContext("document.getElementById('readIssuesStatus').textContent", context), /Some read explanations are unavailable/);
 });
+
+
+test('slow sections do not block others; requests do not overlap and failures preserve timestamps', async () => {
+  const {context} = harness('app_retro.js');
+  const requests = [];
+  context.fetch = url => new Promise((resolve, reject) => requests.push({url, resolve, reject}));
+  const slow = vm.runInContext("refreshSection('overview', renderOverview)", context);
+  const fast = vm.runInContext("refreshSection('services', renderServices)", context);
+  await vm.runInContext("refreshSection('overview', renderOverview)", context);
+  assert.equal(requests.filter(r => r.url === '/api/overview').length, 1);
+  requests[1].resolve({ok:true, json:async()=>({services:[]})});
+  await fast;
+  assert.equal(vm.runInContext('sectionReads.overview.pending', context), true);
+  const timestamp = vm.runInContext('sectionReads.services.lastSuccess', context);
+  assert.ok(timestamp);
+  const failed = vm.runInContext("refreshSection('services', renderServices)", context);
+  requests[2].reject(new Error('Synthetic unavailable'));
+  await failed;
+  assert.equal(vm.runInContext('sectionReads.services.lastSuccess', context), timestamp);
+  assert.match(vm.runInContext("document.getElementById('freshness-services').textContent", context), /STALE/);
+  assert.equal(vm.runInContext('sectionReads.services.payload.services.length', context), 0);
+  requests[0].reject(new Error('Synthetic timeout'));
+  await slow;
+  assert.equal(vm.runInContext('sectionReads.overview.pending', context), false);
+  const recovery = vm.runInContext("refreshSection('services', renderServices)", context);
+  requests[3].resolve({ok:true,json:async()=>({services:[]})});
+  await recovery;
+  assert.equal(vm.runInContext('sectionReads.services.failed', context), false);
+  assert.doesNotMatch(vm.runInContext("document.getElementById('freshness-services').textContent", context), /STALE/);
+});

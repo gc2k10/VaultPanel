@@ -120,6 +120,11 @@ const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'telemetry.json'
 
       const slowPage = await browser.newPage();
       let slowRequests = 0;
+      let healthyRequests = 0;
+      await slowPage.route('**/api/network', r => {
+        healthyRequests++;
+        return r.fulfill({json:fixture.network});
+      });
       await slowPage.route('**/api/overview', r => {
         slowRequests++;
         return new Promise(resolve => setTimeout(() => r.abort().catch(() => {}).finally(resolve), 12000));
@@ -127,6 +132,9 @@ const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'telemetry.json'
       await slowPage.route('**/api/services', r => r.fulfill({status: 503, body: '{}'}));
       await slowPage.goto('http://127.0.0.1:8091' + route);
       await slowPage.waitForTimeout(6000);
+      assert.ok(healthyRequests >= 2, 'Healthy sections must refresh while another request hangs');
+      assert.match(await slowPage.locator('#freshness-network').textContent(), /last successful response: (?!none)/);
+      assert.match(await slowPage.locator('#freshness-services').textContent(), /STALE/);
       assert.equal(slowRequests, 1, 'A fast failure must not permit overlapping a slow sibling request');
       await slowPage.getByText('Telemetry unavailable.', {exact: false}).waitFor({timeout: 12000});
       assert.equal(slowRequests, 1, 'Polling must not overlap an in-flight refresh');
@@ -136,6 +144,23 @@ const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'telemetry.json'
       passed++;
       console.log(`PASS ${route}: hung API timeout, no overlapping refresh, recovery`);
       await slowPage.close();
+
+      const retainedPage = await browser.newPage();
+      await retainedPage.goto('http://127.0.0.1:8091' + route);
+      await retainedPage.getByText('telemetry refreshed', {exact:false}).waitFor();
+      const previous = await retainedPage.locator('#cpuUsage').textContent();
+      const timestamp = (await retainedPage.locator('#freshness-overview').textContent()).split('last successful response: ')[1];
+      await retainedPage.route('**/api/overview', r => r.fulfill({status:503, body:'{}'}));
+      await retainedPage.waitForFunction(() => document.getElementById('freshness-overview').textContent.includes('STALE'), null, {timeout:12000});
+      assert.equal(await retainedPage.locator('#cpuUsage').textContent(), previous);
+      assert.ok((await retainedPage.locator('#freshness-overview').textContent()).endsWith(timestamp));
+      assert.doesNotMatch(await retainedPage.locator('#freshness-network').textContent(), /STALE/);
+      await retainedPage.unroute('**/api/overview');
+      await retainedPage.getByText('telemetry refreshed', {exact:false}).waitFor({timeout:12000});
+      assert.doesNotMatch(await retainedPage.locator('#freshness-overview').textContent(), /STALE/);
+      passed++;
+      console.log(`PASS ${route}: retained values and timestamp during failure, recovery`);
+      await retainedPage.close();
     }
     console.log(`${passed} browser scenarios passed; ${engine} ${browser.version()}`);
   } finally {

@@ -3,7 +3,7 @@
 The Retro application's **F7 Diagnostics** tab has two independent reports.
 
 - **Configuration checks** (`GET /api/diagnostics`) inspect configuration, executable availability and source metadata. They never execute commands, consume telemetry files or perform network probes. `ready` means prerequisites are present; it does not mean a reading succeeded or the hardware is healthy.
-- **Latest read issues** come from the existing telemetry requests. Their `_diagnostics` arrays describe what happened during that request. They add no hardware commands. The browser deduplicates repeated source/status pairs and replaces the report on each successful refresh. If telemetry refresh fails, previous issues are explicitly marked outdated.
+- **Latest read issues** come from the existing telemetry requests. Their `_diagnostics` arrays describe what happened during that request. They add no hardware commands. The browser deduplicates repeated source/status pairs from the latest successful response of each section. Sections refresh independently with one in-flight request per section, an eight-second timeout and a five-second retry interval. Each section shows the time its last successful response arrived in the browser; this is not the sensor measurement time. Failed sections retain their previous values and timestamp, marked STALE. Retained read issues are explicitly marked potentially outdated. A failed overview marks its summary STALE without stopping other sections.
 
 The same local-only and optional authentication guards protect both reports. No configuration editing or write API is provided. Modify your local file or environment, validate it using `scripts/check-config.py`, and restart the application. See [configuration](CONFIGURATION.md).
 
