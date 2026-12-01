@@ -1,0 +1,71 @@
+name: Publish approved v0.3.0-alpha
+on:
+  push:
+    branches: [release/publish-approved-v030]
+permissions:
+  contents: read
+concurrency:
+  group: publish-approved-v030
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: cd321c98568617f210a25f42fe7c38304464e5d7
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Verify the approved source and exact archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'cd321c98568617f210a25f42fe7c38304464e5d7'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/46496790838" --jq 'select(.head_sha == "8ea0b34a8e9c89ba05b168afd68f3310bc7b1934" and .conclusion == "success") | .id' | grep -qx 46496790838
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/46496790873" --jq 'select(.head_sha == "8ea0b34a8e9c89ba05b168afd68f3310bc7b1934" and .conclusion == "success") | .id' | grep -qx 46496790873
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/8ea0b34a8e9c89ba05b168afd68f3310bc7b1934" --jq .tree.sha)" = "$(git rev-parse 'HEAD^{tree}')"
+          python scripts/package-alpha.py --version v0.3.0-alpha
+          cd dist/candidates/v0.3.0-alpha
+          printf '%s\n' 'ad46eef97a5fe4e966c33a834e0b5991b88ba4b22e30b32d4f3429144d5340a3  VaultPanel-v0.3.0-alpha.zip' '4ce7d2a1001b08f0fb5f88465d1d140199eb86477dd07f256ed010c4f9e828b6  SOURCE_COMMIT.txt' | sha256sum --check
+          sha256sum --check SHA256SUMS.txt
+      - name: Publish verified draft with immutable assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/contents/docs/releases/v0.3.0-alpha-publication.md?ref=$GITHUB_SHA" --jq .content | base64 --decode > "$RUNNER_TEMP/notes.md"
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          python - <<'PYCODE'
+          import json, os
+          from pathlib import Path
+          assert not any(r['tag_name']=='v0.3.0-alpha' for r in json.loads((Path(os.environ['RUNNER_TEMP'])/'releases.json').read_text())), 'Existing release must not be overwritten'
+          PYCODE
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v0.3.0-alpha" --jq length | grep -qx 0
+          gh release create v0.3.0-alpha dist/candidates/v0.3.0-alpha/* --repo "$GITHUB_REPOSITORY" --target cd321c98568617f210a25f42fe7c38304464e5d7 --title 'VaultPanel v0.3.0-alpha' --notes-file "$RUNNER_TEMP/notes.md" --draft --prerelease
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          python - <<'PYCODE'
+          import hashlib, json, os, subprocess
+          from pathlib import Path
+          releases=json.loads((Path(os.environ['RUNNER_TEMP'])/'releases.json').read_text())
+          matches=[r for r in releases if r['tag_name']=='v0.3.0-alpha']
+          assert len(matches)==1
+          r=matches[0]
+          assert r['draft'] and r['prerelease'] and r['target_commitish']=='cd321c98568617f210a25f42fe7c38304464e5d7'
+          assert r['body'].strip()==(Path(os.environ['RUNNER_TEMP'])/'notes.md').read_text().strip()
+          folder=Path('dist/candidates/v0.3.0-alpha')
+          assert {a['name'] for a in r['assets']}=={p.name for p in folder.iterdir()}
+          for a in r['assets']:
+              data=(folder/a['name']).read_bytes()
+              assert a['state']=='uploaded' and a['size']==len(data)
+              assert a['digest']=='sha256:'+hashlib.sha256(data).hexdigest()
+          endpoint=f"repos/{os.environ['GITHUB_REPOSITORY']}/releases/{r['id']}"
+          result=json.loads(subprocess.check_output(['gh','api','--method','PATCH',endpoint,'-F','draft=false','-F','prerelease=true','-f','make_latest=false']))
+          assert not result['draft'] and result['prerelease']
+          print(result['html_url'])
+          PYCODE
