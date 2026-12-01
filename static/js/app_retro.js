@@ -564,7 +564,23 @@ function renderPreviousAlerts() {
   });
 });
 
-let refreshInProgress = false;
+const sectionReads = Object.fromEntries(
+  ['overview', 'cooling', 'storage', 'services', 'network', 'alerts', 'diagnostics']
+    .map(name => [name, {pending: false, failed: false, lastSuccess: null, payload: null}]));
+
+function updateFreshness() {
+  const telemetry = Object.entries(sectionReads).filter(([name]) => name !== 'diagnostics');
+  const failed = telemetry.filter(([, read]) => read.failed).length;
+  for (const [name, read] of Object.entries(sectionReads)) {
+    const target = $('freshness-' + name);
+    if (target) target.textContent = `${read.failed ? 'STALE — read failed' : read.pending ? 'Refreshing' : read.lastSuccess ? 'Updated' : 'Waiting for first reading'}; last successful response: ${read.lastSuccess ? new Date(read.lastSuccess).toLocaleTimeString() : 'none'}.`;
+  }
+  if ($('telemetryStatus')) $('telemetryStatus').textContent = failed
+    ? `Telemetry unavailable. ${failed} section(s) affected; other sections refresh independently. Retained values may be outdated.`
+    : telemetry.every(([, read]) => read.lastSuccess) ? 'READ-ONLY — telemetry refreshed; unavailable checks remain unknown.' : 'Waiting for telemetry; sections refresh independently.';
+  renderReadIssues(telemetry.filter(([, read]) => read.payload).map(([, read]) => read.payload));
+  if (failed && $('readIssuesStatus')) $('readIssuesStatus').textContent = 'Some sections could not refresh. Their retained read issues may be outdated; see each section timestamp.';
+}
 
 function validDiagnosticEntry(entry) {
   return entry !== null && typeof entry === 'object' &&
@@ -611,33 +627,32 @@ function renderReadIssues(payloads) {
   if (malformed && $('readIssuesStatus')) $('readIssuesStatus').textContent = 'Some read explanations are unavailable. Valid telemetry can still be displayed.';
 }
 
-async function refreshAll() {
-  if (refreshInProgress) return;
-  refreshInProgress = true;
+async function refreshSection(name, render) {
+  const read = sectionReads[name];
+  if (read.pending) return;
+  read.pending = true;
+  updateFreshness();
   try {
-    const results = await Promise.allSettled([
-      fetchJson('/api/overview'), fetchJson('/api/cooling'), fetchJson('/api/storage'),
-      fetchJson('/api/services'), fetchJson('/api/network'), fetchJson('/api/alerts'),
-      fetchJson('/api/diagnostics')
-    ]);
-    renderDiagnostics(results[6].status === 'fulfilled' ? results[6].value : null);
-    if (results.slice(0, 6).some(result => result.status === 'rejected')) throw new Error('Telemetry unavailable');
-    const [overview, cooling, storage, services, network, alerts] = results.map(result => result.value);
-    renderOverview(overview);
-    renderCooling(cooling);
-    renderStorage(storage);
-    renderServices(services);
-    renderNetwork(network);
-    renderAlerts(alerts);
-    renderReadIssues([overview, cooling, storage, services, network, alerts]);
-    if ($('telemetryStatus')) $('telemetryStatus').textContent = 'READ-ONLY — telemetry refreshed; unavailable checks remain unknown.';
+    const payload = await fetchJson('/api/' + name);
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Invalid response');
+    render(payload);
+    read.payload = payload;
+    read.lastSuccess = Date.now();
+    read.failed = false;
   } catch (error) {
-    if ($('globalStatus')) $('globalStatus').textContent = 'STALE';
-    if ($('readIssuesStatus')) $('readIssuesStatus').textContent = 'Telemetry refresh failed. Read issues below may be outdated; retrying automatically.';
-    if ($('telemetryStatus')) $('telemetryStatus').textContent = 'Telemetry unavailable. Displayed values may be outdated; retrying automatically.';
+    read.failed = true;
+    if (name === 'overview' && $('globalStatus')) $('globalStatus').textContent = 'STALE';
+    if (name === 'diagnostics') renderDiagnostics(null);
   } finally {
-    refreshInProgress = false;
+    read.pending = false;
+    updateFreshness();
   }
+}
+
+async function refreshAll() {
+  const renderers = {overview: renderOverview, cooling: renderCooling, storage: renderStorage,
+    services: renderServices, network: renderNetwork, alerts: renderAlerts, diagnostics: renderDiagnostics};
+  await Promise.allSettled(Object.entries(renderers).map(([name, render]) => refreshSection(name, render)));
 }
 
 $('applyLed')?.addEventListener('click', async () => {
@@ -724,8 +739,8 @@ document.addEventListener('keydown', (e) => {
 
 (async () => {
   await retroBootSequence();
-  await refreshAll();
   setInterval(refreshAll, 5000);
+  await refreshAll();
 })();
 
 if ($('colorInput')) {

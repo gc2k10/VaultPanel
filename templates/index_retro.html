@@ -41,6 +41,7 @@
     </nav>
 
     <section id="tab-overview" class="tab active">
+      <p id="freshness-overview" role="status">Waiting for first reading.</p>
       <div class="terminal-section">
         <h2>> SYSTEM SUMMARY</h2>
 
@@ -78,6 +79,7 @@
     </section>
 
     <section id="tab-cooling" class="tab">
+      <p id="freshness-cooling" role="status">Waiting for first reading.</p>
       <div class="terminal-section">
         <h2>> COOLING CONTROL</h2>
         <div class="kv"><span>REAR FANS</span><span class="dots"></span><strong id="rearFansView">--</strong></div>
@@ -205,6 +207,7 @@
     </section>
 
 <section id="tab-storage" class="tab">
+      <p id="freshness-storage" role="status">Waiting for first reading.</p>
   <div class="terminal-section">
     <h2>> STORAGE STATUS</h2>
     <div class="kv"><span>USED</span><span class="dots"></span><strong id="rootUsed"></strong></div>
@@ -237,6 +240,7 @@
 </section>
 
     <section id="tab-services" class="tab">
+      <p id="freshness-services" role="status">Waiting for first reading.</p>
       <div class="terminal-section">
         <h2>> SERVICE MATRIX</h2>
         <div id="servicesTable"></div>
@@ -244,6 +248,7 @@
     </section>
 
     <section id="tab-network" class="tab">
+      <p id="freshness-network" role="status">Waiting for first reading.</p>
       <div class="terminal-section">
         <h2>> NETWORK STATUS</h2>
         <div class="kv"><span>LAN IP</span><span class="dots"></span><strong id="netLan"></strong></div>
@@ -261,6 +266,7 @@
     </section>
 
     <section id="tab-alerts" class="tab">
+      <p id="freshness-alerts" role="status">Waiting for first reading.</p>
       <div class="terminal-section">
         <h2>> ALERT STREAM</h2>
         <div id="alertsList"></div>
@@ -270,6 +276,7 @@
     </section>
 
     <section id="tab-diagnostics" class="tab">
+      <p id="freshness-diagnostics" role="status">Waiting for first reading.</p>
       <div class="terminal-section">
         <h2>&gt; CONFIGURATION CHECKS</h2>
         <p>Configure optional sources in a local JSON file selected by VAULTPANEL_CONFIG. Environment variables override the file. Restart the application after changes.</p>
