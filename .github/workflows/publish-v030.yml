@@ -40,22 +40,12 @@ jobs:
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/contents/docs/releases/v0.3.0-alpha-publication.md?ref=$GITHUB_SHA" --jq .content | base64 --decode > "$RUNNER_TEMP/notes.md"
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
-          python - <<'PYCODE'
-          import json, os
-          from pathlib import Path
-          assert not any(r['tag_name']=='v0.3.0-alpha' for r in json.loads((Path(os.environ['RUNNER_TEMP'])/'releases.json').read_text())), 'Existing release must not be overwritten'
-          PYCODE
-          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v0.3.0-alpha" --jq length | grep -qx 0
-          gh release create v0.3.0-alpha dist/candidates/v0.3.0-alpha/* --repo "$GITHUB_REPOSITORY" --target cd321c98568617f210a25f42fe7c38304464e5d7 --title 'VaultPanel v0.3.0-alpha' --notes-file "$RUNNER_TEMP/notes.md" --draft --prerelease
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          gh api "repos/$GITHUB_REPOSITORY/releases/464662141" > "$RUNNER_TEMP/release.json"
           python - <<'PYCODE'
           import hashlib, json, os, subprocess
           from pathlib import Path
-          releases=json.loads((Path(os.environ['RUNNER_TEMP'])/'releases.json').read_text())
-          matches=[r for r in releases if r['tag_name']=='v0.3.0-alpha']
-          assert len(matches)==1
-          r=matches[0]
+          r=json.loads((Path(os.environ['RUNNER_TEMP'])/'release.json').read_text())
+          assert r['id']==464662141 and r['tag_name']=='v0.3.0-alpha'
           assert r['draft'] and r['prerelease'] and r['target_commitish']=='cd321c98568617f210a25f42fe7c38304464e5d7'
           assert r['body'].strip()==(Path(os.environ['RUNNER_TEMP'])/'notes.md').read_text().strip()
           folder=Path('dist/candidates/v0.3.0-alpha')
