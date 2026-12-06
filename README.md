@@ -56,3 +56,9 @@ Licensed under [MIT](LICENSE), selected by the owner on 2026-11-27 after confirm
 The [standalone frontend demo](frontend/README.md) and [project site](https://gc2k10.github.io/VaultPanel/about.html) remain synthetic and independent of the local Flask panel.
 
 Reviewed evidence from the parallel source intake is retained: [assets](docs/ASSETS.md), [services](docs/SERVICE_AUDIT.md), [host configuration](docs/CONFIGURATION_AUDIT.md), and [storage](docs/STORAGE_AUDIT.md). Historical scripts and unit references are not production installation instructions. UPS work is explicitly excluded. See [next work](docs/NEXT_WORK.md).
+
+## Support my work
+
+Semeio is my main project and the focus of my ongoing work. If you enjoy my open-source projects, explore [Semeio](https://www.semeio.eu/), share it with others, and help shape its development with your feedback.
+
+For questions, bug reports, and contributions to this repository, please use GitHub Issues and pull requests.
